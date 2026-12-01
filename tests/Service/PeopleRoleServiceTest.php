@@ -20,13 +20,6 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 
 class PeopleRoleServiceTest extends TestCase
 {
-    protected function tearDown(): void
-    {
-        $reflection = new \ReflectionClass(PeopleRoleService::class);
-        $mainCompany = $reflection->getProperty('mainCompany');
-        $mainCompany->setValue(null, null);
-    }
-
     public function testGrantedRolesRequireValidCommercialChain(): void
     {
         $person = $this->createPeople(10);
@@ -161,7 +154,35 @@ class PeopleRoleServiceTest extends TestCase
         self::assertSame([], $service->getAccessibleCompaniesForPeople($person));
     }
 
-    private function buildService(array $linksByPeopleId, People $mainCompany): PeopleRoleService
+    /** A worker switches domain between jobs: the main company and the access caches follow it. */
+    public function testMainCompanyAndAccessFollowTheCurrentDomain(): void
+    {
+        $person = $this->createPeople(16);
+        $company = $this->createPeople(26);
+        $platform = $this->createPeople(1);
+        $other = $this->createPeople(105);
+        $domain = 'admin.example.com';
+
+        $service = $this->buildService([
+            16 => [$this->createLink($company, $person, 'owner')],
+            26 => [$this->createLink($platform, $company, 'client')],
+            1 => [],
+            105 => [],
+        ], function () use (&$domain, $platform, $other): People {
+            return $domain === 'manager.example.com' ? $platform : $other;
+        }, function () use (&$domain): string {
+            return $domain;
+        });
+
+        self::assertSame(105, $service->getMainCompany()->getId());
+        self::assertSame([], $service->getAccessibleCompaniesForPeople($person));
+
+        $domain = 'manager.example.com';
+        self::assertSame(1, $service->getMainCompany()->getId());
+        self::assertSame([26], $this->extractIds($service->getAccessibleCompaniesForPeople($person)));
+    }
+
+    private function buildService(array $linksByPeopleId, People|\Closure $mainCompany, ?\Closure $domain = null): PeopleRoleService
     {
         $repository = $this->createMock(EntityRepository::class);
         $repository
@@ -185,12 +206,24 @@ class PeopleRoleServiceTest extends TestCase
         $security = $this->createMock(TokenStorageInterface::class);
 
         $peopleDomain = $this->createMock(PeopleDomain::class);
-        $peopleDomain->method('getPeople')->willReturn($mainCompany);
+        if ($mainCompany instanceof People) {
+            $peopleDomain->method('getPeople')->willReturn($mainCompany);
+        }
 
         $domainService = $this->createMock(DomainService::class);
-        $domainService
-            ->method('getPeopleDomain')
-            ->willReturn($peopleDomain);
+        if ($mainCompany instanceof \Closure) {
+            $domainService->method('getPeopleDomain')->willReturnCallback(function () use ($mainCompany): PeopleDomain {
+                $peopleDomain = $this->createMock(PeopleDomain::class);
+                $peopleDomain->method('getPeople')->willReturn($mainCompany());
+
+                return $peopleDomain;
+            });
+        } else {
+            $domainService->method('getPeopleDomain')->willReturn($peopleDomain);
+        }
+        if ($domain !== null) {
+            $domainService->method('getDomain')->willReturnCallback($domain);
+        }
 
         return new PeopleRoleService($manager, $security, $domainService);
     }
