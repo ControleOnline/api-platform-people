@@ -1,14 +1,14 @@
 {
-  "version": "1.0.21",
+  "version": "1.0.22",
   "rc": 1,
-  "branch": "rc/1.0.21-rc.1",
-  "baseMaster": "2f4c410dbf509b10a891aa14e7e398f13a9bb2ac",
-  "baseTag": "v1.0.20",
+  "branch": "rc/1.0.22-rc.1",
+  "baseMaster": "4833e9e4efe6f614f83bbe4a70de53f6a119d130",
+  "baseTag": "v1.0.21",
   "tasks": [
-    1768
+    1778
   ],
   "frozen": true,
   "repositories": {
-    "ControleOnline/api-platform-people": "c1283ffc44a86c40af2db689e10ac4f79c6691d0"
+    "ControleOnline/api-platform-people": "5ba58b690ed916a8467278d1c3163bc965a7f881"
   }
 }
