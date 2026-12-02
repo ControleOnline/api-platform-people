@@ -304,6 +304,46 @@ class PeopleRoleService
         return in_array('ROLE_SUPER', $this->getGrantedRoles($people), true);
     }
 
+    /**
+     * Every company of the main company's commercial chain (clients, franchisees, providers, branches,
+     * recursively), companies only (people type J), main company first. Used for the super admin's scope
+     * in the MCP read tools (app-community#1778), never for the panel's company selector.
+     *
+     * @return list<People>
+     */
+    public function getPanelCompanies(int $limit = 5000): array
+    {
+        $main = $this->getMainCompany();
+        $companies = [(int) $main->getId() => $main];
+        $frontier = [$main];
+        while ($frontier !== [] && count($companies) < $limit) {
+            $links = $this->manager->getRepository(PeopleLink::class)->findBy([
+                'company' => $frontier,
+                'linkType' => PeopleLink::PANEL_LINK,
+            ]);
+            $frontier = [];
+            foreach ($links as $link) {
+                $company = $link->getPeople();
+                if (
+                    !$company instanceof People
+                    || !$link->getEnabled()
+                    || !$company->getEnabled()
+                    || strtoupper((string) $company->getPeopleType()) !== 'J'
+                    || isset($companies[(int) $company->getId()])
+                ) {
+                    continue;
+                }
+                $companies[(int) $company->getId()] = $company;
+                $frontier[] = $company;
+                if (count($companies) >= $limit) {
+                    break;
+                }
+            }
+        }
+
+        return array_values($companies);
+    }
+
     public function canAdministerCompany(People $company, ?People $people = null): bool
     {
         return array_intersect(
