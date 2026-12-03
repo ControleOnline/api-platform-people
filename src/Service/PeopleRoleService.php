@@ -9,7 +9,9 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 
 class PeopleRoleService
 {
-    private static ?People $mainCompany = null;
+    /** Main company of the current domain; every cache below belongs to one domain + database. */
+    private ?People $mainCompany = null;
+    private ?string $cacheScope = null;
 
     private array $directLinksCache = [];
     private array $commercialChainCache = [];
@@ -25,14 +27,44 @@ class PeopleRoleService
 
     public function getMainCompany(): People
     {
-        if (self::$mainCompany instanceof People) {
-            return self::$mainCompany;
+        $this->syncCacheScope();
+        if ($this->mainCompany instanceof People) {
+            return $this->mainCompany;
         }
 
-        $peopleDomain = $this->domainService->getPeopleDomain();
-        self::$mainCompany = $peopleDomain->getPeople();
+        return $this->mainCompany = $this->domainService->getPeopleDomain()->getPeople();
+    }
 
-        return self::$mainCompany;
+    /**
+     * A worker serves every tenant (and, for queued chats, several company domains) in one process:
+     * the main company and the access caches are dropped whenever the domain or the database changes.
+     * It used to be a static main company, so the first domain resolved in a worker decided the access
+     * of every later job (app-community#1768).
+     */
+    private function syncCacheScope(): void
+    {
+        try {
+            $domain = (string) $this->domainService->getDomain();
+        } catch (\Throwable) {
+            $domain = '';
+        }
+        try {
+            $database = (string) $this->manager->getConnection()->getDatabase();
+        } catch (\Throwable) {
+            $database = '';
+        }
+        $scope = $domain . '@' . $database;
+        if ($scope === $this->cacheScope) {
+            return;
+        }
+
+        $this->cacheScope = $scope;
+        $this->mainCompany = null;
+        $this->directLinksCache = [];
+        $this->commercialChainCache = [];
+        $this->grantedRolesCache = [];
+        $this->accessibleCompaniesCache = [];
+        $this->companyPermissionsCache = [];
     }
 
     public function getCurrentPeople(): ?People
@@ -272,6 +304,46 @@ class PeopleRoleService
         return in_array('ROLE_SUPER', $this->getGrantedRoles($people), true);
     }
 
+    /**
+     * Every company of the main company's commercial chain (clients, franchisees, providers, branches,
+     * recursively), companies only (people type J), main company first. Used for the super admin's scope
+     * in the MCP read tools (app-community#1778), never for the panel's company selector.
+     *
+     * @return list<People>
+     */
+    public function getPanelCompanies(int $limit = 5000): array
+    {
+        $main = $this->getMainCompany();
+        $companies = [(int) $main->getId() => $main];
+        $frontier = [$main];
+        while ($frontier !== [] && count($companies) < $limit) {
+            $links = $this->manager->getRepository(PeopleLink::class)->findBy([
+                'company' => $frontier,
+                'linkType' => PeopleLink::PANEL_LINK,
+            ]);
+            $frontier = [];
+            foreach ($links as $link) {
+                $company = $link->getPeople();
+                if (
+                    !$company instanceof People
+                    || !$link->getEnabled()
+                    || !$company->getEnabled()
+                    || strtoupper((string) $company->getPeopleType()) !== 'J'
+                    || isset($companies[(int) $company->getId()])
+                ) {
+                    continue;
+                }
+                $companies[(int) $company->getId()] = $company;
+                $frontier[] = $company;
+                if (count($companies) >= $limit) {
+                    break;
+                }
+            }
+        }
+
+        return array_values($companies);
+    }
+
     public function canAdministerCompany(People $company, ?People $people = null): bool
     {
         return array_intersect(
@@ -332,6 +404,9 @@ class PeopleRoleService
 
     private function resolveCommercialChainRoles(People $company, array $visited = []): ?array
     {
+        if ($visited === []) {
+            $this->syncCacheScope();
+        }
         $cacheKey = (int) $company->getId();
         if ($visited === [] && array_key_exists($cacheKey, $this->commercialChainCache)) {
             return $this->commercialChainCache[$cacheKey];
@@ -403,6 +478,8 @@ class PeopleRoleService
 
     private function buildCacheKey(People $people): string
     {
+        $this->syncCacheScope();
+
         return (string) $people->getId();
     }
 }
