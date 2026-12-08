@@ -37,7 +37,7 @@ use Doctrine\ORM\Mapping as ORM;
 )]
 
 #[ApiFilter(filterClass: SearchFilter::class, properties: ['people' => 'exact', 'vehicle' => 'exact'])]
-#[ORM\Table(name: 'document')]
+#[ORM\Table(name: 'document', options: ['comment' => Document::TABLE_COMMENT])]
 #[ORM\Index(name: 'type_2', columns: ['document_type_id'])]
 #[ORM\Index(name: 'file_id', columns: ['file_id'])]
 #[ORM\Index(name: 'type', columns: ['people_id', 'document_type_id'])]
@@ -46,6 +46,9 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity(repositoryClass: DocumentRepository::class)]
 class Document
 {
+    /** The number of each document type is a key: it belongs to one people only (api-platform-integration#130). */
+    public const TABLE_COMMENT = 'Documento é chave: o número do documento por tipo (document, document_type_id) não pode duplicar; pertence a uma única people (UNIQUE doc). Antes de inserir, procure o documento e reutilize.';
+
     #[ORM\Column(name: 'id', type: 'integer', nullable: false)]
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]

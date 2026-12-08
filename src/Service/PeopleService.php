@@ -275,10 +275,14 @@ class PeopleService
     $phone_number['ddd'] = (int)$phone_number['ddd'];
     $phone_number['phone'] = (int)$phone_number['phone'];
 
+    // phone, email and document are keys (unique in the database): reuse the existing row, never insert it twice.
     $phone = $this->getPhone($phone_number['ddi'], $phone_number['ddd'], $phone_number['phone']);
     if ($phone && $phone->getPeople()) {
       if ($phone->getPeople()->getId() != $people->getId())
-        throw new Exception("Phone is in use by people " . $people->getId(), 1);
+        throw new Exception("Phone is in use by people " . $phone->getPeople()->getId(), 1);
+    } elseif ($phone) {
+      $phone->setPeople($people);
+      $this->manager->flush();
     } else {
       $phone = new Phone();
       $phone->setDdi((int) $phone_number['ddi']);
@@ -294,9 +298,12 @@ class PeopleService
   public function addDocument(People $people, string|int $document_number, ?string $document_type = null): Document
   {
     $document = $this->getDocument($document_number, $document_type);
-    if ($document) {
+    if ($document && $document->getPeople()) {
       if ($document->getPeople()->getId() != $people->getId())
-        throw new Exception("Document is in use by people " . $people->getId(), 1);
+        throw new Exception("Document is in use by people " . $document->getPeople()->getId(), 1);
+    } elseif ($document) {
+      $document->setPeople($people);
+      $this->manager->flush();
     } else {
       $document_type = $document_type ? $this->discoveryDocumentType($document_type) : $this->discoveryDocumentType($this->getDocumentTypeByDocumentLen($document_number));
       $document = new Document();
@@ -315,10 +322,13 @@ class PeopleService
     $email = $this->getEmail($email_str);
     if ($email && $email->getPeople()) {
       if ($email->getPeople()->getId() != $people->getId())
-        throw new Exception("Email is in use by people " . $people->getId(), 1);
+        throw new Exception("Email is in use by people " . $email->getPeople()->getId(), 1);
+    } elseif ($email) {
+      $email->setPeople($people);
+      $this->manager->flush();
     } else {
       $email = new Email();
-      $email->setEmail($email_str);
+      $email->setEmail(trim($email_str));
       $email->setPeople($people);
       $this->manager->persist($email);
       $this->manager->flush();
