@@ -32,13 +32,17 @@ use Doctrine\ORM\Mapping as ORM;
     normalizationContext: ['groups' => ['phone:read']],
     denormalizationContext: ['groups' => ['phone:write']],
 )]
-#[ORM\Table(name: 'phone')]
+#[ORM\Table(name: 'phone', options: ['comment' => Phone::TABLE_COMMENT])]
 #[ORM\Index(columns: ['people_id'])]
-#[ORM\UniqueConstraint(name: 'phone', columns: ['phone', 'ddd', 'people_id'])]
+#[ORM\Index(name: 'phone', columns: ['phone', 'ddd'])]
+#[ORM\UniqueConstraint(name: 'phone_number_unique', columns: ['phone', 'ddd', 'ddi'])]
 
 #[ORM\Entity(repositoryClass: PhoneRepository::class)]
 class Phone
 {
+    /** The number is a key: it belongs to one people only (api-platform-integration#130). */
+    public const TABLE_COMMENT = 'Telefone é chave: o número (phone, ddd, ddi) não pode duplicar; pertence a uma única people (UNIQUE phone_number_unique). Antes de inserir, procure o número e reutilize.';
+
     #[ORM\Column(type: 'integer', nullable: false)]
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
