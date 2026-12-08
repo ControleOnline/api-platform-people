@@ -34,13 +34,16 @@ use Doctrine\ORM\Mapping as ORM;
 )]
 
 #[ApiFilter(filterClass: SearchFilter::class, properties: ['people' => 'exact'])]
-#[ORM\Table(name: 'email')]
+#[ORM\Table(name: 'email', options: ['comment' => Email::TABLE_COMMENT])]
 #[ORM\Index(columns: ['people_id'])]
 #[ORM\UniqueConstraint(name: 'email', columns: ['email'])]
 
 #[ORM\Entity(repositoryClass: EmailRepository::class)]
 class Email
 {
+    /** The address is a key: it belongs to one people only (api-platform-integration#130). */
+    public const TABLE_COMMENT = 'E-mail é chave: o endereço não pode duplicar; pertence a uma única people (UNIQUE email). Antes de inserir, procure o e-mail e reutilize.';
+
     #[ORM\Column(type: 'integer', nullable: false)]
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
