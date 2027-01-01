@@ -120,16 +120,7 @@ class PeopleRoleDelegatedScopeTest extends TestCase
         $manager = $this->createMock(EntityManagerInterface::class);
         $manager->method('getRepository')->with(PeopleLink::class)->willReturn($repository);
 
-        $user = new class ($this->owner) {
-            public function __construct(private People $people)
-            {
-            }
-
-            public function getPeople(): People
-            {
-                return $this->people;
-            }
-        };
+        $user = $this->user($this->owner);
         $token = $this->createMock(TokenInterface::class);
         $token->method('getUser')->willReturn($user);
         $security = $this->createMock(TokenStorageInterface::class);
@@ -146,6 +137,51 @@ class PeopleRoleDelegatedScopeTest extends TestCase
         }
 
         return new PeopleRoleService($manager, $security, $domainService, $stack);
+    }
+
+    /**
+     * Inside the API the real TokenInterface::getUser() returns ?UserInterface; the module's own CI uses the
+     * untyped stub of tests/bootstrap.php.
+     */
+    private function user(People $people): object
+    {
+        if (interface_exists(\Symfony\Component\Security\Core\User\UserInterface::class)) {
+            return new class ($people) implements \Symfony\Component\Security\Core\User\UserInterface {
+                public function __construct(private People $people)
+                {
+                }
+
+                public function getPeople(): People
+                {
+                    return $this->people;
+                }
+
+                public function getRoles(): array
+                {
+                    return [];
+                }
+
+                public function eraseCredentials(): void
+                {
+                }
+
+                public function getUserIdentifier(): string
+                {
+                    return 'people-' . $this->people->getId();
+                }
+            };
+        }
+
+        return new class ($people) {
+            public function __construct(private People $people)
+            {
+            }
+
+            public function getPeople(): People
+            {
+                return $this->people;
+            }
+        };
     }
 
     private function people(int $id): People
