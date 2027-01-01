@@ -5,10 +5,18 @@ namespace ControleOnline\Service;
 use ControleOnline\Entity\People;
 use ControleOnline\Entity\PeopleLink;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface as Security;
 
 class PeopleRoleService
 {
+    /**
+     * Request attributes set by the OAuth token of an external client, e.g. the MCP (controleonline/users,
+     * OAuthAccessTokenAuthenticator): the delegated claims and the companies ticked on consent.
+     */
+    public const OAUTH_DELEGATED_CLAIMS_ATTRIBUTE = 'oauth_delegated_claims';
+    public const OAUTH_COMPANY_IDS_ATTRIBUTE = 'oauth_company_ids';
+
     /** Main company of the current domain; every cache below belongs to one domain + database. */
     private ?People $mainCompany = null;
     private ?string $cacheScope = null;
@@ -23,6 +31,7 @@ class PeopleRoleService
         private EntityManagerInterface $manager,
         private Security $security,
         private DomainService $domainService,
+        private ?RequestStack $requestStack = null,
     ) {}
 
     public function getMainCompany(): People
@@ -170,7 +179,9 @@ class PeopleRoleService
             return [];
         }
 
-        $cacheKey = $this->buildCacheKey($people) . ':' . implode(',', $this->normalizeLinkTypes($linkTypes ?? PeopleLink::HUMAN_LINK));
+        $consented = $this->consentedCompanyIds($people);
+        $cacheKey = $this->buildCacheKey($people) . ':' . implode(',', $this->normalizeLinkTypes($linkTypes ?? PeopleLink::HUMAN_LINK))
+            . ($consented === null ? '' : ':consented=' . implode(',', $consented));
         if (isset($this->accessibleCompaniesCache[$cacheKey])) {
             return $this->accessibleCompaniesCache[$cacheKey];
         }
@@ -178,7 +189,7 @@ class PeopleRoleService
         $companies = [];
         foreach ($this->getAccessibleLinksForPeople($people, $linkTypes) as $link) {
             $company = $link->getCompany();
-            if (!$company instanceof People) {
+            if (!$company instanceof People || ($consented !== null && !in_array((int) $company->getId(), $consented, true))) {
                 continue;
             }
 
@@ -213,7 +224,50 @@ class PeopleRoleService
             return false;
         }
 
+        // An external client (the MCP) operates only the companies the user is directly linked to, never the
+        // commercial chain (api-platform-mcp#284, api-community#1156).
+        if ($this->isDelegatedRequestFor($people)) {
+            return false;
+        }
+
         return $this->isCompanyInAccessibleCommercialChain($company, $accessibleIds);
+    }
+
+    /**
+     * Companies ticked on the OAuth consent of the current request, when $people is the one signed in with it.
+     * Every company scope of the API reads getAccessibleCompaniesForPeople(), so an MCP token consented for one
+     * company no longer reads or writes the others the user is linked to (api-community#1156).
+     *
+     * @return list<int>|null null when there is no such restriction
+     */
+    private function consentedCompanyIds(People $people): ?array
+    {
+        $request = $this->requestStack?->getMainRequest();
+        $consented = $request?->attributes->get(self::OAUTH_COMPANY_IDS_ATTRIBUTE);
+        if (!is_array($consented) || !$this->isCurrentPeople($people)) {
+            return null;
+        }
+
+        $ids = array_values(array_unique(array_map('intval', $consented)));
+        sort($ids);
+
+        return $ids;
+    }
+
+    private function isDelegatedRequestFor(People $people): bool
+    {
+        $request = $this->requestStack?->getMainRequest();
+
+        return $request !== null
+            && $request->attributes->has(self::OAUTH_DELEGATED_CLAIMS_ATTRIBUTE)
+            && $this->isCurrentPeople($people);
+    }
+
+    private function isCurrentPeople(People $people): bool
+    {
+        $current = $this->getCurrentPeople();
+
+        return $current instanceof People && (int) $current->getId() === (int) $people->getId();
     }
 
     /**
