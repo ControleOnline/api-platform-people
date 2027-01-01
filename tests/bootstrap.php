@@ -77,10 +77,12 @@ namespace Symfony\Component\HttpFoundation {
     class Request
     {
         public ParameterBag $query;
+        public ParameterBag $attributes;
 
-        public function __construct(array $query = [])
+        public function __construct(array $query = [], array $request = [], array $attributes = [])
         {
             $this->query = new ParameterBag($query);
+            $this->attributes = new ParameterBag($attributes);
         }
     }
 
@@ -96,6 +98,11 @@ namespace Symfony\Component\HttpFoundation {
         public function getCurrentRequest(): ?Request
         {
             return $this->requests === [] ? null : $this->requests[array_key_last($this->requests)];
+        }
+
+        public function getMainRequest(): ?Request
+        {
+            return $this->requests[0] ?? null;
         }
     }
 }
